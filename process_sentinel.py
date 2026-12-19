@@ -52,7 +52,7 @@ def read_processes(proc_root="/proc") -> list:
                 cmdline = cmdline_file.read().replace(b"\x00", b" ").decode(
                     "utf-8", errors="replace"
                 ).strip()
-        except (FileNotFoundError, PermissionError, ProcessLookupError):
+        except OSError:
             continue
 
         processes.append({"pid": pid, "name": name, "cmdline": cmdline})

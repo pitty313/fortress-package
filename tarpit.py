@@ -39,49 +39,54 @@ def start_tarpit(
     max_connections=100,
 ) -> socket.socket:
     """Start a tarpit server and block while accepting connections."""
-    if not isinstance(port, int) or not 0 <= port <= 65535:
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
         raise ValueError("port must be an integer between 0 and 65535")
     if delay < 0:
         raise ValueError("delay must be non-negative")
-    if not isinstance(max_connections, int) or max_connections < 1:
+    if (
+        isinstance(max_connections, bool)
+        or not isinstance(max_connections, int)
+        or max_connections < 1
+    ):
         raise ValueError("max_connections must be a positive integer")
 
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind((host, port))
-    server.listen()
-    server.settimeout(0.25)
-    connection_slots = threading.BoundedSemaphore(max_connections)
-
-    def run_worker(client, address):
-        try:
-            tarpit_connection(client, address, delay, banner)
-        finally:
-            connection_slots.release()
-
     try:
-        while stop_event is None or not stop_event.is_set():
-            try:
-                client, address = server.accept()
-            except socket.timeout:
-                continue
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind((host, port))
+        server.listen()
+        server.settimeout(0.25)
+        connection_slots = threading.BoundedSemaphore(max_connections)
 
-            if not connection_slots.acquire(blocking=False):
-                client.close()
-                continue
-
-            worker = threading.Thread(
-                target=run_worker,
-                args=(client, address),
-                daemon=True,
-            )
+        def run_worker(client, address):
             try:
-                worker.start()
-            except RuntimeError:
-                client.close()
+                tarpit_connection(client, address, delay, banner)
+            finally:
                 connection_slots.release()
-    except KeyboardInterrupt:
-        pass
+
+        try:
+            while stop_event is None or not stop_event.is_set():
+                try:
+                    client, address = server.accept()
+                except socket.timeout:
+                    continue
+
+                if not connection_slots.acquire(blocking=False):
+                    client.close()
+                    continue
+
+                worker = threading.Thread(
+                    target=run_worker,
+                    args=(client, address),
+                    daemon=True,
+                )
+                try:
+                    worker.start()
+                except RuntimeError:
+                    client.close()
+                    connection_slots.release()
+        except KeyboardInterrupt:
+            pass
     finally:
         server.close()
 

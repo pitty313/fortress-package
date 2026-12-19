@@ -62,6 +62,12 @@ class ProcessSentinelTests(unittest.TestCase):
             ):
                 self.assertEqual(process_sentinel.read_processes(directory), [])
 
+    def test_process_file_io_errors_skip_that_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "42").mkdir()
+            with mock.patch("builtins.open", side_effect=OSError("I/O error")):
+                self.assertEqual(process_sentinel.read_processes(directory), [])
+
 
 class TarpitTests(unittest.TestCase):
     def test_connection_sends_banner_and_closes_after_client_disconnects(self):
@@ -89,6 +95,19 @@ class TarpitTests(unittest.TestCase):
             tarpit.start_tarpit(port=-1)
         with self.assertRaises(ValueError):
             tarpit.start_tarpit(max_connections=0)
+        with self.assertRaises(ValueError):
+            tarpit.start_tarpit(port=True)
+        with self.assertRaises(ValueError):
+            tarpit.start_tarpit(max_connections=True)
+
+    def test_socket_is_closed_when_server_setup_fails(self):
+        with mock.patch.object(tarpit.socket, "socket") as create_socket:
+            server = create_socket.return_value
+            server.bind.side_effect = OSError("address unavailable")
+            with self.assertRaisesRegex(OSError, "address unavailable"):
+                tarpit.start_tarpit()
+
+        server.close.assert_called_once_with()
 
 
 if __name__ == "__main__":
